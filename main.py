@@ -138,7 +138,10 @@ def ask_ai(question, previous_messages):
 
     # Connect to Ollama running in Google Colab
     ollama_url = os.environ.get("OLLAMA_BASE_URL", "").strip()
-api_key = os.environ.get("OLLAMA_API_KEY", "").strip()
+    api_key = os.environ.get("OLLAMA_API_KEY", "").strip()
+    if not ollama_url or not api_key:
+        raise ValueError("Ollama environment variables are missing.")
+    
     response = requests.post(
         f"{ollama_url}/api/chat",
         headers={
