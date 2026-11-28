@@ -4,121 +4,138 @@ import json
 
 from ollama import chat
 
-from app.retriever import load_documents
-from app.vector_store import build_vector_store, search_vectors
 
+# ==================================
+# MODEL CONFIGURATION
+# ==================================
 
-# Model configuration
 MODEL = "qwen3:1.7b"
 
 BASE_DIR = Path(__file__).parent
 DATA_DIR = BASE_DIR / "data" / "raw"
 
-# Separate conversation memory files
-GENERAL_MEMORY_FILE = DATA_DIR / "general_history.json"
-DOCUMENT_MEMORY_FILE = DATA_DIR / "document_history.json"
+MEMORY_FILE = DATA_DIR / "chat_history.json"
 
-FALLBACK = "I don't know based on the provided document."
-
-SIMILARITY_THRESHOLD = 0.4
+MAX_HISTORY_MESSAGES = 10
 
 
-# Step 1: Load conversation memory
-def load_memory(memory_file):
+# ==================================
+# SYSTEM PROMPT
+# ==================================
 
-    if not memory_file.exists():
+
+SYSTEM_PROMPT = """
+You are a reliable, intelligent and conversational AI assistant.
+
+ANSWERING RULES:
+
+1. Always understand the user's question before answering.
+2. Follow the user's requested answer length.
+3. If the user says "short", answer in 1-3 sentences.
+4. If the user says "detailed", explain with sufficient detail.
+5. Use simple and understandable language.
+6. Avoid unnecessary headings, emojis and repetition.
+7. Give examples when they are useful.
+8. Never invent facts, names, dates or statistics.
+9. If you are unsure, clearly say that you are unsure.
+10. Do not present guesses as confirmed facts.
+11. Check that names, organizations and other facts
+    are consistent before answering.
+12. Understand follow-up questions using conversation history.
+13. For simple questions, give a simple and direct answer.
+14. Do not create headings unless the answer needs them.
+15. Avoid unnecessary comparisons and unrelated information.
+16. Do not always end answers with "Let me know if you want..."
+17. Keep explanations focused on the user's actual question.
+18. When asked for code, provide working code first.
+19. Keep code explanations proportional to the question.
+10. Include expected output when useful.
+21. Do not add unnecessary installation or compilation instructions.
+22. Never sacrifice correctness for shorter answers.
+ACCURACY:
+- Prefer correctness over answer length.
+- Do not guess when information is uncertain.
+- For current information, acknowledge that your
+  knowledge may be outdated without live access.
+
+CONVERSATION:
+- Remember previous messages provided in the conversation.
+- Answer naturally and directly.
+- Do not repeat information unnecessarily.
+"""
+
+# ==================================
+# STEP 1: LOAD MEMORY
+# ==================================
+
+def load_memory():
+
+    if not MEMORY_FILE.exists():
         return []
 
     try:
-        with open(memory_file, "r", encoding="utf-8") as file:
-            return json.load(file)
+
+        with open(MEMORY_FILE, "r", encoding="utf-8") as file:
+
+            messages = json.load(file)
+
+        if not isinstance(messages, list):
+            return []
+
+        return [
+            message for message in messages
+            if isinstance(message, dict)
+            and message.get("role") in ("user", "assistant")
+            and isinstance(message.get("content"), str)
+        ]
 
     except (json.JSONDecodeError, OSError):
+
+        print("Warning: Could not load conversation memory.")
         return []
 
 
-# Step 2: Save conversation memory
-def save_memory(messages, memory_file):
+# ==================================
+# STEP 2: SAVE MEMORY
+# ==================================
 
-    with open(memory_file, "w", encoding="utf-8") as file:
-        json.dump(messages, file, indent=4, ensure_ascii=False)
+def save_memory(messages):
 
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
 
-def build_contextual_query(question, previous_messages):
+    with open(MEMORY_FILE, "w", encoding="utf-8") as file:
 
-    # Get the most recent user question
-    previous_questions = [
-        message["content"]
-        for message in previous_messages
-        if message["role"] == "user"
-    ]
-
-    if not previous_questions:
-        return question
-
-    last_question = previous_questions[-1]
-
-    # Combine previous question with current question
-    contextual_query = last_question + " " + question
-
-    return contextual_query
+        json.dump(
+            messages,
+            file,
+            indent=4,
+            ensure_ascii=False
+        )
 
 
+# ==================================
+# STEP 3: GENERATE AI RESPONSE
+# ==================================
 
-# Step 3: Generate AI response
-def ask_ai(
-    question,
-    relevant_content=None,
-    previous_messages=None,
-    mode="document"
-):
+def ask_ai(question, previous_messages):
 
-    if mode == "general":
-
-        system_message = {
-            "role": "system",
-            "content": """
-You are a helpful AI assistant.
-
-RULES:
-1. Answer questions clearly and naturally.
-2. Use your general knowledge.
-3. Explain concepts with examples when useful.
-4. If you are uncertain, say so.
-5. Do not invent facts.
-"""
-        }
-
-    else:
-
-        system_message = {
-            "role": "system",
-            "content": f"""
-You are a strict document-based AI assistant.
-
-RULES:
-1. Answer ONLY from the provided information.
-2. Do NOT use your own knowledge.
-3. Do NOT guess or complete missing information.
-4. If the answer is not clearly present, reply exactly:
-"I don't know based on the provided document."
-5. Do not introduce unrelated information.
-
-RELEVANT DOCUMENT INFORMATION:
-{relevant_content}
-"""
-        }
+    system_message = {
+        "role": "system",
+        "content": SYSTEM_PROMPT
+    }
 
     messages = [system_message]
 
-    # Include only the last 6 messages from the selected mode
-    messages.extend((previous_messages or [])[-6:])
+    # Include recent conversation history
+    messages.extend(previous_messages[-MAX_HISTORY_MESSAGES:])
 
+    # Add current question
     messages.append({
         "role": "user",
         "content": question
     })
 
+    # Generate response using Ollama
     response = chat(
         model=MODEL,
         messages=messages
@@ -127,168 +144,81 @@ RELEVANT DOCUMENT INFORMATION:
     return response["message"]["content"]
 
 
-# Step 4: Main chatbot
+# ==================================
+# STEP 4: MAIN CHATBOT
+# ==================================
+
 def main():
 
     print("================================")
     print("          AI Chatbot")
     print("================================")
 
-    # Load documents
-    documents = load_documents(DATA_DIR)
+    # Load previous conversation
+    messages = load_memory()
 
-    if not documents:
-        print("No documents found.")
-        return
+    if messages:
 
-    print("Documents loaded successfully.")
+        print("Previous conversation loaded.")
 
-    # Build vector database
-    collection = build_vector_store(documents)
-
-    # Load separate conversation histories
-    general_messages = load_memory(GENERAL_MEMORY_FILE)
-    document_messages = load_memory(DOCUMENT_MEMORY_FILE)
-
-    if general_messages:
-        print("General conversation loaded.")
     else:
-        print("No general conversation found.")
 
-    if document_messages:
-        print("Document conversation loaded.")
-    else:
-        print("No document conversation found.")
+        print("Starting a new conversation.")
 
     print("\nType 'exit' to quit.\n")
 
-    # Main chat loop
+    # Main conversation loop
     while True:
 
         question = input("You: ").strip()
 
+        # Exit chatbot
         if question.lower() == "exit":
-            print("AI: Goodbye!")
+
+            print("\nChatBot: Goodbye!")
             break
 
+        # Ignore empty messages
         if not question:
             continue
 
-        # Select mode
-        mode = input(
-            "Select mode (general/document): "
-        ).strip().lower()
+        try:
 
-        # GENERAL MODE
-        if mode == "general":
+            print("\nChatBot is thinking...\n")
 
+            # Generate AI answer
             answer = ask_ai(
                 question,
-                previous_messages=general_messages,
-                mode="general"
+                messages
             )
 
-        # DOCUMENT MODE
-        elif mode == "document":
-            
-            contextual_query = build_contextual_query(question,document_messages)
+            # Display answer
+            print(f"ChatBot: {answer}\n")
 
-            results = search_vectors(collection, contextual_query)
-
-            if results is None:
-
-                answer = FALLBACK
-
-            else:
-
-                documents_found = results["documents"][0]
-                distances = results["distances"][0]
-                metadatas = results["metadatas"][0]
-
-                print("\n--- Retrieval Details ---")
-
-                for metadata, distance in zip(metadatas, distances):
-
-                    print(
-                        f"File: {metadata['filename']} | "
-                        f"Distance: {distance:.4f}"
-                    )
-
-                print("------------------------")
-
-                # Filter by cosine distance
-                relevant_documents = [
-                    document
-                    for document, distance in zip(
-                        documents_found,
-                        distances
-                    )
-                    if distance <= SIMILARITY_THRESHOLD
-                ]
-
-                if not relevant_documents:
-
-                    answer = FALLBACK
-
-                else:
-
-                    relevant_content = "\n\n".join(
-                        relevant_documents
-                    )
-
-                    answer = ask_ai(
-                        question,
-                        relevant_content,
-                        document_messages,
-                        mode="document"
-                    )
-
-        # INVALID MODE
-        else:
-
-            print(
-                "Invalid mode. Please enter general or document."
-            )
-            continue
-
-        # Display answer
-        print(f"ChatBot: {answer}\n")
-
-        # Save conversation according to selected mode
-        if mode == "general":
-
-            general_messages.append({
+            # Save user question
+            messages.append({
                 "role": "user",
                 "content": question
             })
 
-            general_messages.append({
+            # Save AI response
+            messages.append({
                 "role": "assistant",
                 "content": answer
             })
 
-            save_memory(
-                general_messages,
-                GENERAL_MEMORY_FILE
-            )
+            # Persist conversation
+            save_memory(messages)
 
-        elif mode == "document":
+        except Exception as error:
 
-            document_messages.append({
-                "role": "user",
-                "content": question
-            })
+            print(f"ChatBot Error: {error}\n")
 
-            document_messages.append({
-                "role": "assistant",
-                "content": answer
-            })
 
-            save_memory(
-                document_messages,
-                DOCUMENT_MEMORY_FILE
-            )
-
+# ==================================
+# STEP 5: RUN APPLICATION
+# ==================================
 
 if __name__ == "__main__":
+
     main()
