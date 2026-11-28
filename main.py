@@ -137,9 +137,8 @@ def ask_ai(question, previous_messages):
     })
 
     # Connect to Ollama running in Google Colab
-    ollama_url = os.environ.get("OLLAMA_BASE_URL")
-    api_key = os.environ.get("OLLAMA_API_KEY")
-
+    ollama_url = os.environ.get("OLLAMA_BASE_URL", "").strip()
+api_key = os.environ.get("OLLAMA_API_KEY", "").strip()
     response = requests.post(
         f"{ollama_url}/api/chat",
         headers={
