@@ -1,8 +1,8 @@
 
 from pathlib import Path
 import json
-
-from ollama import chat
+import os
+import requests
 
 
 # ==================================
