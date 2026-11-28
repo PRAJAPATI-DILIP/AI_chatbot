@@ -117,6 +117,7 @@ def save_memory(messages):
 # STEP 3: GENERATE AI RESPONSE
 # ==================================
 
+
 def ask_ai(question, previous_messages):
 
     system_message = {
@@ -135,13 +136,28 @@ def ask_ai(question, previous_messages):
         "content": question
     })
 
-    # Generate response using Ollama
-    response = chat(
-        model=MODEL,
-        messages=messages
+    # Connect to Ollama running in Google Colab
+    ollama_url = os.environ.get("OLLAMA_BASE_URL")
+    api_key = os.environ.get("OLLAMA_API_KEY")
+
+    response = requests.post(
+        f"{ollama_url}/api/chat",
+        headers={
+            "Authorization": f"Bearer {api_key}"
+        },
+        json={
+            "model": MODEL,
+            "messages": messages,
+            "stream": False
+        },
+        timeout=180
     )
 
-    return response["message"]["content"]
+    response.raise_for_status()
+
+    result = response.json()
+
+    return result["message"]["content"]
 
 
 # ==================================
