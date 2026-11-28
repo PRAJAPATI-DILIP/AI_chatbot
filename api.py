@@ -10,9 +10,9 @@ def home():
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
-        "http://localhost:4200",
-        "https://ai-chat-e4gn.vercel.app"
-    ],
+    "http://localhost:4200",
+    "https://ai-chat-4yoa.vercel.app"
+   ],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
