@@ -4,6 +4,9 @@ from pydantic import BaseModel
 
 from main import ask_ai, load_memory, save_memory
 app = FastAPI()
+@app.get("/")
+def home():
+    return {"message": "AI Chatbot API is running!"}
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:4200"],
